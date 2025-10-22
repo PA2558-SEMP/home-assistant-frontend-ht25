@@ -1,3 +1,10 @@
+import {
+  mdiAlertCircleOutline,    // low
+  mdiAlertOutline,          // medium
+  mdiAlertOctagonOutline,   // high
+  mdiAlertOctagramOutline,  // critical
+  mdiInformationOutline,    // default / none
+} from "@mdi/js";
 import { ResizeController } from "@lit-labs/observers/resize-controller";
 import type { CSSResultGroup, PropertyValues } from "lit";
 import { LitElement, css, html, nothing } from "lit";
@@ -25,6 +32,7 @@ import {
   weatherAttrIcons,
   weatherSVGStyles,
 } from "../../../data/weather";
+
 import type { HomeAssistant } from "../../../types";
 import { actionHandler } from "../common/directives/action-handler-directive";
 import { findEntities } from "../common/find-entities";
@@ -229,8 +237,8 @@ class HuiWeatherForecastCard extends LitElement implements LovelaceCard {
       return html`
         <ha-card class="unavailable" @click=${this._handleAction}>
           ${this.hass.localize("ui.panel.lovelace.warning.entity_unavailable", {
-            entity: `${computeStateName(stateObj)} (${this._config.entity})`,
-          })}
+        entity: `${computeStateName(stateObj)} (${this._config.entity})`,
+      })}
         </ha-card>
       `;
     }
@@ -261,32 +269,40 @@ class HuiWeatherForecastCard extends LitElement implements LovelaceCard {
 
     const weatherStateIcon = getWeatherStateIcon(stateObj.state, this);
     const name = this._config.name ?? computeStateName(stateObj);
+    const severityIcons = {
+      low: mdiAlertCircleOutline,
+      medium: mdiAlertOutline,
+      high: mdiAlertOctagonOutline,
+      critical: mdiAlertOctagramOutline,
+    };
+    const severity = stateObj.attributes.alert_severity?.toLowerCase() || "";
+    const alertSeverityIconPath = severityIcons[severity] || mdiInformationOutline;
 
     return html`
       <ha-card
         class=${classMap({
-          [this._sizeController.value?.height]: Boolean(
-            this._sizeController.value
-          ),
-          [this._sizeController.value?.width]: Boolean(
-            this._sizeController.value
-          ),
-        })}
+      [this._sizeController.value?.height]: Boolean(
+        this._sizeController.value
+      ),
+      [this._sizeController.value?.width]: Boolean(
+        this._sizeController.value
+      ),
+    })}
         @action=${this._handleAction}
         .actionHandler=${actionHandler({
-          hasHold: hasAction(this._config!.hold_action),
-          hasDoubleClick: hasAction(this._config!.double_tap_action),
-        })}
+      hasHold: hasAction(this._config!.hold_action),
+      hasDoubleClick: hasAction(this._config!.double_tap_action),
+    })}
         tabindex=${ifDefined(
-          hasAction(this._config.tap_action) ? "0" : undefined
-        )}
+      hasAction(this._config.tap_action) ? "0" : undefined
+    )}
       >
         ${weather
-          ? html`
+        ? html`
               <div class="content">
                 <div class="icon-image">
                   ${weatherStateIcon ||
-                  html`
+          html`
                     <ha-state-icon
                       class="weather-icon"
                       .stateObj=${stateObj}
@@ -304,144 +320,154 @@ class HuiWeatherForecastCard extends LitElement implements LovelaceCard {
                   <div class="temp-attribute">
                     <div class="temp">
                       ${stateObj.attributes.temperature !== undefined &&
-                      stateObj.attributes.temperature !== null
-                        ? html`
+            stateObj.attributes.temperature !== null
+            ? html`
                             ${formatNumber(
-                              stateObj.attributes.temperature,
-                              this.hass.locale
-                            )}&nbsp;<span
+              stateObj.attributes.temperature,
+              this.hass.locale
+            )}&nbsp;<span
                               >${getWeatherUnit(
-                                this.hass.config,
-                                stateObj,
-                                "temperature"
-                              )}</span
+              this.hass.config,
+              stateObj,
+              "temperature"
+            )}</span
                             >
                           `
-                        : html`&nbsp;`}
+            : html`&nbsp;`}
                     </div>
                     <div class="attribute">
                       ${this._config.secondary_info_attribute !== undefined
-                        ? html`
+            ? html`
                             ${this._config.secondary_info_attribute in
-                            weatherAttrIcons
-                              ? html`
+                weatherAttrIcons
+                ? html`
                                   <ha-svg-icon
                                     class="attr-icon"
                                     .path=${weatherAttrIcons[
-                                      this._config.secondary_info_attribute
-                                    ]}
+                  this._config.secondary_info_attribute
+                  ]}
                                   ></ha-svg-icon>
                                 `
-                              : this.hass!.localize(
-                                  `ui.card.weather.attributes.${this._config.secondary_info_attribute}`
-                                )}
+                : this.hass!.localize(
+                  `ui.card.weather.attributes.${this._config.secondary_info_attribute}`
+                )}
                             ${this._config.secondary_info_attribute ===
-                            "wind_speed"
-                              ? getWind(
-                                  this.hass,
-                                  stateObj,
-                                  stateObj.attributes.wind_speed,
-                                  stateObj.attributes.wind_bearing
-                                )
-                              : html`
+                "wind_speed"
+                ? getWind(
+                  this.hass,
+                  stateObj,
+                  stateObj.attributes.wind_speed,
+                  stateObj.attributes.wind_bearing
+                )
+                : html`
                                   ${this.hass.formatEntityAttributeValue(
-                                    stateObj,
-                                    this._config.secondary_info_attribute
-                                  )}
+                  stateObj,
+                  this._config.secondary_info_attribute
+                )}
                                 `}
                           `
-                        : getSecondaryWeatherAttribute(
-                            this.hass,
-                            stateObj,
-                            forecast!
-                          )}
+            : getSecondaryWeatherAttribute(
+              this.hass,
+              stateObj,
+              forecast!
+            )}
                     </div>
                   </div>
                 </div>
               </div>
             `
-          : ""}
+        : ""}
+        ${stateObj.attributes.alert
+        ? html`
+            <div class="alert-bar severity-${stateObj.attributes.alert_severity?.toLowerCase()}">
+              <ha-svg-icon class="alert-icon-${stateObj.attributes.alert_severity?.toLowerCase()}" .path=${alertSeverityIconPath}></ha-svg-icon>
+              <span class="alert-message">
+                ${stateObj.attributes.alert}
+              </span>
+            </div>
+          `
+        : ""}
         ${forecast
-          ? html`
+        ? html`
               <div class="forecast">
                 ${forecast.map((item) =>
-                  this._showValue(item.templow) ||
-                  this._showValue(item.temperature)
-                    ? html`
+          this._showValue(item.templow) ||
+            this._showValue(item.temperature)
+            ? html`
                         <div>
                           <div>
                             ${dayNight
-                              ? html`
+                ? html`
                                   ${formatDateWeekdayShort(
-                                    new Date(item.datetime),
-                                    this.hass!.locale,
-                                    this.hass!.config
-                                  )}
+                  new Date(item.datetime),
+                  this.hass!.locale,
+                  this.hass!.config
+                )}
                                   <div class="daynight">
                                     ${item.is_daytime !== false
-                                      ? this.hass!.localize(
-                                          "ui.card.weather.day"
-                                        )
-                                      : this.hass!.localize(
-                                          "ui.card.weather.night"
-                                        )}<br />
+                    ? this.hass!.localize(
+                      "ui.card.weather.day"
+                    )
+                    : this.hass!.localize(
+                      "ui.card.weather.night"
+                    )}<br />
                                   </div>
                                 `
-                              : hourly
-                                ? html`
+                : hourly
+                  ? html`
                                     ${formatTime(
-                                      new Date(item.datetime),
-                                      this.hass!.locale,
-                                      this.hass!.config
-                                    )}
+                    new Date(item.datetime),
+                    this.hass!.locale,
+                    this.hass!.config
+                  )}
                                   `
-                                : html`
+                  : html`
                                     ${formatDateWeekdayShort(
-                                      new Date(item.datetime),
-                                      this.hass!.locale,
-                                      this.hass!.config
-                                    )}
+                    new Date(item.datetime),
+                    this.hass!.locale,
+                    this.hass!.config
+                  )}
                                   `}
                           </div>
                           ${this._showValue(item.condition)
-                            ? html`
+                ? html`
                                 <div class="forecast-image-icon">
                                   ${getWeatherStateIcon(
-                                    item.condition!,
-                                    this,
-                                    !(
-                                      item.is_daytime ||
-                                      item.is_daytime === undefined
-                                    )
-                                  )}
+                  item.condition!,
+                  this,
+                  !(
+                    item.is_daytime ||
+                    item.is_daytime === undefined
+                  )
+                )}
                                 </div>
                               `
-                            : ""}
+                : ""}
                           <div class="temp">
                             ${this._showValue(item.temperature)
-                              ? html`${formatNumber(
-                                  item.temperature,
-                                  this.hass!.locale
-                                )}°`
-                              : "—"}
+                ? html`${formatNumber(
+                  item.temperature,
+                  this.hass!.locale
+                )}°`
+                : "—"}
                           </div>
                           <div class="templow">
                             ${this._showValue(item.templow)
-                              ? html`${formatNumber(
-                                  item.templow!,
-                                  this.hass!.locale
-                                )}°`
-                              : hourly
-                                ? ""
-                                : "—"}
+                ? html`${formatNumber(
+                  item.templow!,
+                  this.hass!.locale
+                )}°`
+                : hourly
+                  ? ""
+                  : "—"}
                           </div>
                         </div>
                       `
-                    : ""
-                )}
+            : ""
+        )}
               </div>
             `
-          : ""}
+        : ""}
       </ha-card>
     `;
   }
@@ -637,6 +663,59 @@ class HuiWeatherForecastCard extends LitElement implements LovelaceCard {
           font-size: var(--ha-font-size-l);
           padding: 10px 20px;
           text-align: center;
+        }
+
+        /* ============= MILESTONE 3 FEATURE ============= */
+        .alert-bar {
+          display: flex;
+          align-items: center;
+          justify-content: flex-start;
+          padding: 5px 10px;
+          margin: 7px 12px 0px 12px;
+          border-radius: 7px;
+          font-weight: bold;
+          text-align: center;
+          color: white;
+        }
+
+        .alert-message {
+          margin-left: 7px;
+        }
+
+        .severity-low {
+          background-color: #a3a105;
+        }
+        .alert-icon-low {
+          color: #545303;
+        }
+
+        .severity-medium {
+          background-color: #a66305;
+        }
+        .alert-icon-medium {
+          color: #523102;
+        }
+
+        .severity-high {
+          background-color: #e34829;
+        }
+        .alert-icon-high {
+          color: #691807;
+        }
+
+        .severity-critical {
+          background-color: #380207;
+        }
+        .alert-icon-critical {
+          color: #120102;
+        }
+
+        .severity-none {
+          /* display: none; */ /* if we want to not show anything if there's no alerts */
+          background-color: #4a4a4a; /* lighter gray */
+        }
+        .alert-icon-none {
+          color: #212121;
         }
 
         /* ============= NARROW ============= */

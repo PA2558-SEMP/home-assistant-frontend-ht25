@@ -295,6 +295,8 @@
           "temperature": "Temperature",
           "visibility": "Visibility",
           "wind_speed": "Wind speed",
+          "sunrise": "Sunrise",
+          "sunset": "Sunset",
           "precipitation": "Precipitation"
         },
         "cardinal_direction": {

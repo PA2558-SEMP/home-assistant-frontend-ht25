@@ -1,4 +1,4 @@
-import { mdiEye, mdiGauge, mdiWaterPercent, mdiWeatherWindy } from "@mdi/js";
+import { mdiEye, mdiGauge, mdiWaterPercent, mdiWeatherSunsetDown, mdiWeatherSunsetUp, mdiWeatherWindy } from "@mdi/js";
 import type { CSSResultGroup, PropertyValues } from "lit";
 import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators";
@@ -271,6 +271,38 @@ class MoreInfoWeather extends LitElement {
                   this.stateObj,
                   this.stateObj.attributes.wind_speed!,
                   this.stateObj.attributes.wind_bearing
+                )}
+              </div>
+            </div>
+          `
+        : nothing}
+      ${this._showValue(this.stateObj.attributes.sunrise)
+        ? html`
+            <div class="flex">
+              <ha-svg-icon .path=${mdiWeatherSunsetUp}></ha-svg-icon>
+              <div class="main">
+                ${this.hass.localize("ui.card.weather.attributes.sunrise")}
+              </div>
+              <div>
+                ${this.hass.formatEntityAttributeValue(
+                  this.stateObj,
+                  "sunrise"
+                )}
+              </div>
+            </div>
+          `
+        : nothing}
+      ${this._showValue(this.stateObj.attributes.sunset)
+        ? html`
+            <div class="flex">
+              <ha-svg-icon .path=${mdiWeatherSunsetDown}></ha-svg-icon>
+              <div class="main">
+                ${this.hass.localize("ui.card.weather.attributes.sunset")}
+              </div>
+              <div>
+                ${this.hass.formatEntityAttributeValue(
+                  this.stateObj,
+                  "sunset"
                 )}
               </div>
             </div>
