@@ -6,9 +6,16 @@ import {
   mdiDeleteSweep,
   mdiDotsVertical,
   mdiDrag,
+  mdiMagnify,
   mdiPlus,
   mdiSort,
+  mdiFileExportOutline,
+  mdiCodeJson,
+  mdiFileDelimited,
+  mdiFilePdfBox,
+  mdiSortAlphabeticalAscending,
 } from "@mdi/js";
+
 import { endOfDay, isSameDay } from "date-fns";
 import type { UnsubscribeFunc } from "home-assistant-js-websocket";
 import type { PropertyValueMap, PropertyValues } from "lit";
@@ -91,6 +98,8 @@ export class HuiTodoListCard extends LitElement implements LovelaceCard {
   @state() private _items?: TodoItem[];
 
   @state() private _reordering = false;
+
+  @state() private _searchQuery = "";
 
   private _unsubItems?: Promise<UnsubscribeFunc>;
 
@@ -202,6 +211,124 @@ export class HuiTodoListCard extends LitElement implements LovelaceCard {
         : []
   );
 
+  private async _exportViaService(filetype: "json" | "csv" | "pdf") {
+    if (!this._items) return;
+
+    // Get the currently displayed items in their sorted order
+    const filteredItems = this._filterItemsBySearch(this._items);
+    const uncheckedItems = this._getUncheckedItems(
+      filteredItems,
+      this._config?.display_order
+    );
+    const itemsWithoutStatus = this._getItemsWithoutStatus(
+      filteredItems,
+      this._config?.display_order
+    );
+    const checkedItems = this._getCheckedItems(
+      filteredItems,
+      this._config?.display_order
+    );
+
+    // Combine in display order: unchecked, no status, then checked
+    const sortedItems = [
+      ...uncheckedItems,
+      ...itemsWithoutStatus,
+      ...checkedItems,
+    ];
+
+    const entityId = this._entityId!;
+    const entityName =
+      this.hass!.states[entityId]?.attributes?.friendly_name || entityId;
+    const timestamp = new Date().toISOString().split("T")[0];
+    const filename = `${entityName}_${timestamp}.${filetype}`;
+
+    let blob: Blob;
+
+    if (filetype === "json") {
+      const content = JSON.stringify(sortedItems, null, 2);
+      blob = new Blob([content], { type: "application/json" });
+    } else if (filetype === "csv") {
+      // CSV format: status,summary,description,due
+      let csv = "status,summary,description,due\n";
+      sortedItems.forEach((item) => {
+        const status = item.status || "no_status";
+        const summary = `"${(item.summary || "").replace(/"/g, '""')}"`;
+        const description = `"${(item.description || "").replace(/"/g, '""')}"`;
+        const due = item.due || "";
+        csv += `${status},${summary},${description},${due}\n`;
+      });
+      blob = new Blob([csv], { type: "text/csv" });
+    } else {
+      // PDF: call backend service as it requires special handling
+      const isTodo = entityId?.startsWith("todo.");
+      const route = isTodo ? "todo" : "shopping_list";
+      const body: any = { filetype };
+      if (isTodo) {
+        body.entity_id = entityId;
+      }
+
+      const res = await this.hass!.callApi<any>(
+        "POST",
+        `services/${route}/export?return_response=true`,
+        body
+      );
+
+      let sr: any | undefined = res?.service_response;
+      if (!sr) return;
+
+      if (!("content" in sr)) {
+        sr =
+          sr[entityId] ??
+          (Object.keys(sr).length === 1 ? sr[Object.keys(sr)[0]] : undefined);
+      }
+      if (!sr || sr.content == null) return;
+
+      const byteStr = atob(String(sr.content));
+      const bytes = new Uint8Array(byteStr.length);
+      for (let i = 0; i < byteStr.length; i++) bytes[i] = byteStr.charCodeAt(i);
+      blob = new Blob([bytes], { type: "application/pdf" });
+    }
+
+    this._downloadBlob(filename, blob);
+  }
+
+  private _downloadBlob(filename: string, blob: Blob) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    (this.shadowRoot ?? document.body).appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  private _handleExportMenuAction(ev: CustomEvent<ActionDetail>) {
+    switch (ev.detail.index) {
+      case 0:
+        this._exportViaService("json");
+        break;
+      case 1:
+        this._exportViaService("csv");
+        break;
+      case 2:
+        this._exportViaService("pdf");
+        break;
+    }
+  }
+
+  private _filterItemsBySearch(items: TodoItem[]): TodoItem[] {
+    if (!this._searchQuery.trim()) {
+      return items;
+    }
+    const query = this._searchQuery.toLowerCase();
+    return items.filter(
+      (item) =>
+        item.summary.toLowerCase().includes(query) ||
+        (item.description && item.description.toLowerCase().includes(query))
+    );
+  }
+
   public willUpdate(
     changedProperties: PropertyValueMap<any> | Map<PropertyKey, unknown>
   ): void {
@@ -252,23 +379,27 @@ export class HuiTodoListCard extends LitElement implements LovelaceCard {
 
     const unavailable = isUnavailableState(stateObj.state);
 
+    const filteredItems = this._items
+      ? this._filterItemsBySearch(this._items)
+      : undefined;
+
     const checkedItems = this._getCheckedItems(
-      this._items,
+      filteredItems,
       this._config.display_order
     );
     const uncheckedItems = this._getUncheckedItems(
-      this._items,
+      filteredItems,
       this._config.display_order
     );
 
     const itemsWithoutStatus = this._getItemsWithoutStatus(
-      this._items,
+      filteredItems,
       this._config.display_order
     );
 
     const reorderableItems = this._reordering
       ? this._getUncheckedAndItemsWithoutStatus(
-          this._items,
+          filteredItems,
           this._config.display_order
         )
       : undefined;
@@ -305,6 +436,25 @@ export class HuiTodoListCard extends LitElement implements LovelaceCard {
               </div>
             `
           : nothing}
+        ${this._items && this._items.length > 0
+          ? html`
+              <div class="searchRow">
+                <ha-svg-icon
+                  class="searchIcon"
+                  .path=${mdiMagnify}
+                ></ha-svg-icon>
+                <ha-textfield
+                  class="searchBox"
+                  .placeholder=${this.hass!.localize(
+                    "ui.panel.lovelace.cards.todo-list.search_items"
+                  )}
+                  .value=${this._searchQuery}
+                  @input=${this._handleSearchInput}
+                  .disabled=${unavailable}
+                ></ha-textfield>
+              </div>
+            `
+          : nothing}
         <ha-sortable
           handle-selector="ha-svg-icon"
           draggable-selector=".draggable"
@@ -337,7 +487,10 @@ export class HuiTodoListCard extends LitElement implements LovelaceCard {
                         "ui.panel.lovelace.cards.todo-list.unchecked_items"
                       )}
                     </h2>
-                    ${this._renderMenu(this._config, unavailable)}
+                    <div style="display: flex; gap: 8px;">
+                      ${this._renderMenu(this._config, unavailable)}
+                      ${this._renderExport()}
+                    </div>
                   </div>
                   ${this._renderItems(uncheckedItems, unavailable)}
                 `
@@ -355,7 +508,10 @@ export class HuiTodoListCard extends LitElement implements LovelaceCard {
                         )}
                       </h2>
                       ${!uncheckedItems.length
-                        ? this._renderMenu(this._config, unavailable)
+                        ? html`<div style="display: flex; gap: 8px;">
+                            ${this._renderMenu(this._config, unavailable)}
+                            ${this._renderExport()}
+                          </div>`
                         : nothing}
                     </div>
                   </div>
@@ -410,33 +566,103 @@ export class HuiTodoListCard extends LitElement implements LovelaceCard {
   }
 
   private _renderMenu(config: TodoListCardConfig, unavailable: boolean) {
-    return (!config.display_order ||
-      config.display_order === TodoSortMode.NONE) &&
-      this._todoListSupportsFeature(TodoListEntityFeature.MOVE_TODO_ITEM)
-      ? html`<ha-button-menu
-          @closed=${stopPropagation}
-          fixed
-          @action=${this._handlePrimaryMenuAction}
-        >
-          <ha-icon-button
-            slot="trigger"
-            .path=${mdiDotsVertical}
-          ></ha-icon-button>
-          <ha-list-item graphic="icon">
-            ${this.hass!.localize(
-              this._reordering
-                ? "ui.panel.lovelace.cards.todo-list.exit_reorder_items"
-                : "ui.panel.lovelace.cards.todo-list.reorder_items"
-            )}
-            <ha-svg-icon
-              slot="graphic"
-              .path=${mdiSort}
-              .disabled=${unavailable}
+    // Always render the menu if MOVE_TODO_ITEM is supported.
+    return this._todoListSupportsFeature(TodoListEntityFeature.MOVE_TODO_ITEM)
+      ? html`
+          <ha-button-menu
+            @closed=${stopPropagation}
+            fixed
+            @action=${this._handlePrimaryMenuAction}
+          >
+            <ha-icon-button
+              slot="trigger"
+              .path=${mdiDotsVertical}
+            ></ha-icon-button>
+
+            <!-- Reorder item: visually disabled while a sort is active -->
+            <ha-list-item graphic="icon">
+              ${this.hass!.localize(
+                this._reordering
+                  ? "ui.panel.lovelace.cards.todo-list.exit_reorder_items"
+                  : "ui.panel.lovelace.cards.todo-list.reorder_items"
+              )}
+              <ha-svg-icon
+                slot="graphic"
+                .path=${mdiSort}
+                .disabled=${unavailable}
+              ></ha-svg-icon>
+            </ha-list-item>
+
+            <ha-list-item
+              graphic="icon"
+              ?activated=${config.display_order === TodoSortMode.ALPHA_ASC}
             >
-            </ha-svg-icon>
-          </ha-list-item>
-        </ha-button-menu>`
+              Sort A → Z
+              <ha-svg-icon slot="graphic" .path=${mdiSort}></ha-svg-icon>
+            </ha-list-item>
+
+            <ha-list-item
+              graphic="icon"
+              ?activated=${config.display_order === TodoSortMode.ALPHA_DESC}
+            >
+              Sort Z → A
+              <ha-svg-icon slot="graphic" .path=${mdiSort}></ha-svg-icon>
+            </ha-list-item>
+
+            <ha-list-item
+              graphic="icon"
+              ?activated=${config.display_order === TodoSortMode.DUEDATE_ASC}
+            >
+              Sort by date
+              <ha-svg-icon slot="graphic" .path=${mdiSort}></ha-svg-icon>
+            </ha-list-item>
+
+            <!-- Sort by category option -->
+            <ha-list-item graphic="icon">
+              Sort by category
+              <ha-svg-icon
+                slot="graphic"
+                .path=${mdiSortAlphabeticalAscending}
+                .disabled=${unavailable}
+              ></ha-svg-icon>
+            </ha-list-item>
+          </ha-button-menu>
+        `
       : nothing;
+  }
+
+  private _renderExport() {
+    return html`<ha-button-menu
+      @closed=${stopPropagation}
+      fixed
+      @action=${this._handleExportMenuAction}
+    >
+      <ha-icon-button
+        slot="trigger"
+        .path=${mdiFileExportOutline}
+        .title=${this.hass!.localize(
+          "ui.panel.lovelace.cards.todo-list.export"
+        )}
+      ></ha-icon-button>
+
+      <!-- index 0 -->
+      <ha-list-item graphic="icon">
+        ${this.hass!.localize("ui.panel.lovelace.cards.todo-list.export_json")}
+        <ha-svg-icon slot="graphic" .path=${mdiCodeJson}></ha-svg-icon>
+      </ha-list-item>
+
+      <!-- index 1 -->
+      <ha-list-item graphic="icon">
+        ${this.hass!.localize("ui.panel.lovelace.cards.todo-list.export_csv")}
+        <ha-svg-icon slot="graphic" .path=${mdiFileDelimited}></ha-svg-icon>
+      </ha-list-item>
+
+      <!-- index 2 -->
+      <ha-list-item graphic="icon">
+        ${this.hass!.localize("ui.panel.lovelace.cards.todo-list.export_pdf")}
+        <ha-svg-icon slot="graphic" .path=${mdiFilePdfBox}></ha-svg-icon>
+      </ha-list-item>
+    </ha-button-menu>`;
   }
 
   private _getDueDate(item: TodoItem): Date | undefined {
@@ -668,6 +894,10 @@ export class HuiTodoListCard extends LitElement implements LovelaceCard {
     });
   }
 
+  private _handleSearchInput(ev): void {
+    this._searchQuery = ev.target.value;
+  }
+
   private get _newItem(): HaTextField {
     return this.shadowRoot!.querySelector(".addBox") as HaTextField;
   }
@@ -700,16 +930,85 @@ export class HuiTodoListCard extends LitElement implements LovelaceCard {
     }
   }
 
-  private _handlePrimaryMenuAction(ev: CustomEvent<ActionDetail>) {
+  private async _handlePrimaryMenuAction(ev: CustomEvent<ActionDetail>) {
     switch (ev.detail.index) {
       case 0:
+        // Reorder: if a sort is active, clear it first, then toggle reorder.
+        if (
+          this._config &&
+          this._config.display_order &&
+          this._config.display_order !== TodoSortMode.NONE
+        ) {
+          this._setSort(TodoSortMode.NONE);
+          // wait a tick for re-render to settle so order UI updates correctly
+          await this.updateComplete;
+        }
         this._toggleReorder();
+        break;
+      case 1:
+        this._setSort(TodoSortMode.ALPHA_ASC);
+        break;
+      case 2:
+        this._setSort(TodoSortMode.ALPHA_DESC);
+        break;
+      case 3:
+        // One-way date sort
+        this._setSort(TodoSortMode.DUEDATE_ASC);
+        break;
+      case 4:
+        // Sort by category (kept as original dev behavior: call service)
+        this._sortByCategory();
         break;
     }
   }
 
   private _toggleReorder() {
     this._reordering = !this._reordering;
+  }
+
+  private _setSort(mode: TodoSortMode) {
+    const oldConfig = this._config;
+    this._config = { ...this._config!, display_order: mode };
+    this.requestUpdate("_config", oldConfig);
+  }
+
+  private async _sortByCategory() {
+    if (!this._items || !this.hass || !this._entityId) return;
+
+    // Clear any display_order so items show in backend order
+    this._setSort(TodoSortMode.NONE);
+
+    // Separate items by status
+    const uncheckedItems = this._items.filter(
+      (item) => item.status === TodoItemStatus.NeedsAction
+    );
+    const otherItems = this._items.filter(
+      (item) => item.status !== TodoItemStatus.NeedsAction
+    );
+
+    // Sort unchecked items by description field (case-insensitive)
+    const sortedUnchecked = [...uncheckedItems].sort((a, b) =>
+      caseInsensitiveStringCompare(
+        a.description || "",
+        b.description || "",
+        this.hass?.locale.language
+      )
+    );
+
+    // Optimistic update: immediately update the display order
+    this._items = [...sortedUnchecked, ...otherItems];
+    this.requestUpdate("_items");
+
+    // Update backend order by moving each item to its correct position
+    // Start from beginning so each item is placed after the previous one
+
+    for (let i = 0; i < sortedUnchecked.length; i++) {
+      const item = sortedUnchecked[i];
+      const prevItem = i > 0 ? sortedUnchecked[i - 1] : undefined;
+
+      // eslint-disable-next-line no-await-in-loop
+      await moveItem(this.hass, this._entityId, item.uid, prevItem?.uid);
+    }
   }
 
   private async _itemMoved(ev: CustomEvent) {
@@ -789,6 +1088,24 @@ export class HuiTodoListCard extends LitElement implements LovelaceCard {
       right: 16px;
       inset-inline-start: initial;
       inset-inline-end: 16px;
+    }
+
+    .searchRow {
+      padding: 8px 16px;
+      padding-bottom: 8px;
+      display: flex;
+      flex-direction: row;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .searchIcon {
+      color: var(--secondary-text-color);
+      --mdc-icon-size: 20px;
+    }
+
+    .searchBox {
+      flex-grow: 1;
     }
 
     .addRow,
